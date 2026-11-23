@@ -1,0 +1,17 @@
+# Dependencies and lockfiles (installed with npm install)
+node_modules/
+package-lock.json
+
+# Wrangler local state and generated types
+.wrangler/
+worker-configuration.d.ts
+
+# Secrets: local device key and any env files
+.dev.vars
+.dev.vars.*
+.env
+.env.*
+
+# Logs and OS clutter
+*.log
+.DS_Store

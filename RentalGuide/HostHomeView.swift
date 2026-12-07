@@ -47,7 +47,16 @@ struct HostHomeView: View {
             grid
         }
         .sheet(item: $picking) { tile in
-            PropertyPhotoPicker(selected: tile.photo) { photo in
+            PropertyPhotoPicker(selected: tile.photo, upload: { data, ext in
+                // Save off the main thread (photos can be several MB), then point the tile at the copy.
+                let directory = store.photosDirectory, id = tile.id
+                Task { @MainActor in
+                    let saved = try? await Task.detached(priority: .userInitiated) {
+                        try PrototypeStore.savePhoto(data, fileExtension: ext, into: directory)
+                    }.value
+                    if let photo = saved, store.setTilePhoto(id, photo) { changed("Photo changed") }
+                }
+            }) { photo in
                 if photo != tile.photo, store.setTilePhoto(tile.id, photo) { changed("Photo changed") }
             }
         }
@@ -85,7 +94,6 @@ struct HostHomeView: View {
                     PropertyPhoto(name: tile.photo).saturation(tile.isVisible ? 1 : 0).opacity(tile.isVisible ? 1 : 0.45)
                     LinearGradient(colors: [.black.opacity(0.02), .black.opacity(0.18), .black.opacity(0.78)], startPoint: .top, endPoint: .bottom)
                     VStack(alignment: .leading, spacing: 7) {
-                        if !tile.isVisible { Text("Hidden from guests").font(.caption.weight(.semibold)).padding(6).background(CoastalStyle.ink, in: Capsule()) }
                         if compact && !featured {
                             Label(item.title, systemImage: item.symbol).font(.system(.title3, design: .serif).weight(.medium))
                         } else {

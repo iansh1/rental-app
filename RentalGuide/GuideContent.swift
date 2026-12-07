@@ -48,7 +48,3 @@ enum GuestGuide: String, CaseIterable, Identifiable {
         }
     }
 }
-
-enum LocalFavorite {
-    static let exampleActivities = ["Nature", "Walking", "Birdwatching"]
-}

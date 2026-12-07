@@ -13,7 +13,7 @@ enum GuestDestination: String, CaseIterable, Identifiable {
         case .guides: return "Guides"
         case .rentalInfo: return "Rental Info"
         case .guestbook: return "Guestbook"
-        case .favorites: return "Local Favorites"
+        case .favorites: return "Recommended Spots"
         case .perks: return "Perks & Promos"
         }
     }
@@ -53,11 +53,10 @@ struct GuestGuideView: View {
     @State private var destination: GuestDestination?
     @State private var showSettings = false
     @State private var isEditing = false
-    @GestureState private var holdingPeek = false
-    @State private var accessiblePeek = false
+    @State private var peeking = false
     @State private var toast: String?
     @State private var toastID = UUID()
-    private var editingContent: Bool { isEditing && !holdingPeek && !accessiblePeek }
+    private var editingContent: Bool { isEditing && !peeking }
     @State private var showHomeWifi = false
     @State private var floatingHeaderHeight: CGFloat = 72
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -73,7 +72,8 @@ struct GuestGuideView: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 26) {
                             if let destination = destination {
-                                destinationView(destination, width: viewport.size.width - (viewport.size.width < 700 ? 48 : 64), landscape: geo.size.width > geo.size.height)
+                                destinationView(destination, width: viewport.size.width - (viewport.size.width < 700 ? 48 : 64),
+                                                inset: viewport.size.width < 700 ? 24 : 32, landscape: geo.size.width > geo.size.height)
                             } else {
                                 home(width: viewport.size.width, height: viewport.size.height - floatingHeaderHeight,
                                      compact: geo.size.width > geo.size.height)
@@ -137,15 +137,8 @@ struct GuestGuideView: View {
     private func header(width: CGFloat) -> some View {
         FloatingGlassControls {
             ZStack {
-                if !isEditing || holdingPeek || accessiblePeek { headerControls(width: width) }
-                if isEditing {
-                    // Keep the press recognizer mounted until release, even while showing guest chrome.
-                    hostBar(width: width)
-                        .frame(height: holdingPeek || accessiblePeek ? 44 : nil)
-                        .opacity(holdingPeek || accessiblePeek ? 0 : 1)
-                        .allowsHitTesting(!accessiblePeek)
-                        .accessibilityHidden(accessiblePeek)
-                }
+                // While peeking the screens render as guests see them; the host bar stays so Peek can be turned off.
+                if isEditing { hostBar(width: width) } else { headerControls(width: width) }
             }
         }
             .padding(.horizontal, 20).padding(.vertical, 14)
@@ -204,10 +197,10 @@ struct GuestGuideView: View {
                 .accessibilityIdentifier("homeButton")
             }
             Spacer(minLength: 4)
-            Button { if isEditing { accessiblePeek = false } else { showHomeWifi = false; showSettings = true } } label: { Image(systemName: "gearshape").font(.title3).frame(width: 44, height: 44) }
+            Button { showHomeWifi = false; showSettings = true } label: { Image(systemName: "gearshape").font(.title3).frame(width: 44, height: 44) }
                 .floatingGlassControl()
                 .coastalSheetSource("settings", in: sheetSource, reduceMotion: reduceMotion)
-                .accessibilityLabel(isEditing ? "Return to editing" : "Settings").accessibilityIdentifier("settingsButton")
+                .accessibilityLabel("Settings").accessibilityIdentifier("settingsButton")
         }
         }
     }
@@ -226,7 +219,7 @@ struct GuestGuideView: View {
     }
 
     private var editingTitle: some View {
-        Text("Editing \(destination?.title ?? "Home")").font(.system(.headline, design: .serif))
+        Text(peeking ? "Guest view" : "Editing \(destination?.title ?? "Home")").font(.system(.headline, design: .serif))
             .multilineTextAlignment(.center).lineLimit(2).accessibilityAddTraits(.isHeader)
     }
 
@@ -241,16 +234,18 @@ struct GuestGuideView: View {
             Button { editingSession.flush(); if store.undo() { dismissToast() } } label: {
                 Image(systemName: "arrow.uturn.backward").frame(width: 44, height: 44)
             }.floatingGlassControl(editing: true).disabled(!store.canUndo).opacity(store.canUndo ? 1 : 0.4).accessibilityLabel("Undo last edit")
-            Text("Peek").padding(.horizontal, 12).frame(minHeight: 44)
-                .foregroundColor(CoastalStyle.ocean).background(CoastalStyle.pale, in: Capsule())
-                .contentShape(Capsule())
-                .gesture(DragGesture(minimumDistance: 0)
-                    .updating($holdingPeek) { _, state, _ in state = true }
-                    .onChanged { _ in editingSession.flush() })
-                .accessibilityAddTraits(.isButton)
-                .accessibilityLabel("Peek at guest view")
-                .accessibilityValue(holdingPeek || accessiblePeek ? "Guest view" : "Editing")
-                .accessibilityAction { editingSession.flush(); accessiblePeek.toggle() }
+            Button {
+                editingSession.flush()
+                withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 1)) { peeking.toggle() }
+            } label: {
+                Label(peeking ? "Back to editing" : "Peek", systemImage: peeking ? "pencil" : "eye")
+                    .padding(.horizontal, 12).frame(minHeight: 44).contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .foregroundColor(peeking ? .white : CoastalStyle.ocean)
+            .background(peeking ? CoastalStyle.ocean : CoastalStyle.pale, in: Capsule())
+            .accessibilityLabel(peeking ? "Back to editing" : "Peek at guest view")
+            .accessibilityValue(peeking ? "Showing guest view" : "Editing")
             Button { lockEditing() } label: {
                 Text("Done").padding(.horizontal, 16).frame(minHeight: 44).contentShape(Capsule())
             }.buttonStyle(.plain).foregroundColor(.white).background(CoastalStyle.ocean, in: Capsule())
@@ -274,18 +269,18 @@ struct GuestGuideView: View {
 
     private func lockEditing() {
         editingSession.flush(); editingSession.clear()
-        isEditing = false; accessiblePeek = false; showSettings = false; showHomeWifi = false
+        isEditing = false; peeking = false; showSettings = false; showHomeWifi = false
         toast = nil; store.endEditingSession()
     }
 
-    @ViewBuilder private func destinationView(_ destination: GuestDestination, width: CGFloat, landscape: Bool) -> some View {
+    @ViewBuilder private func destinationView(_ destination: GuestDestination, width: CGFloat, inset: CGFloat, landscape: Bool) -> some View {
         switch destination {
         case .guestbook: GuestbookView(store: store, isEditing: editingContent, changed: showToast)
         case .rentalInfo: RentalInfoView(store: store, isEditing: editingContent, changed: showToast)
-        case .favorites: FavoritesView(store: store, isEditing: editingContent, changed: showToast, availableWidth: width, landscape: landscape)
-        case .perks: PerksView(store: store, isEditing: editingContent, changed: showToast)
+        case .favorites: FavoritesView(store: store, isEditing: editingContent, changed: showToast, availableWidth: width, landscape: landscape, edgeInset: inset)
+        case .perks: PerksView(store: store, isEditing: editingContent, changed: showToast, availableWidth: width, landscape: landscape)
         case .guides:
-            PropertyVideoLibraryView(store: store, isEditing: editingContent, changed: showToast)
+            PropertyVideoLibraryView(store: store, isEditing: editingContent, changed: showToast, availableWidth: width, landscape: landscape)
         }
     }
 }

@@ -48,8 +48,10 @@ struct PropertyPhoto: View {
     }
 
     private func decoded() -> CGImage? {
-        guard let url = Bundle.main.url(forResource: name, withExtension: "jpg", subdirectory: "Photos"),
-              let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let file = name.hasPrefix(PrototypeStore.uploadedPhotoPrefix)
+            ? PrototypeStore.uploadedPhotoURL(name, in: PrototypeStore.defaultPhotosDirectory)
+            : Bundle.main.url(forResource: name, withExtension: "jpg", subdirectory: "Photos")
+        guard let url = file, let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
         return CGImageSourceCreateThumbnailAtIndex(source, 0, [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
@@ -71,7 +73,9 @@ final class FocusedPhotoCache {
     private var waiting: [String: [(Result) -> Void]] = [:]
 
     private func url(_ name: String) -> URL? {
-        Bundle.main.url(forResource: name, withExtension: "jpg", subdirectory: "Photos")
+        name.hasPrefix(PrototypeStore.uploadedPhotoPrefix)
+            ? PrototypeStore.uploadedPhotoURL(name, in: PrototypeStore.defaultPhotosDirectory)
+            : Bundle.main.url(forResource: name, withExtension: "jpg", subdirectory: "Photos")
     }
 
     func ratio(_ name: String) -> CGFloat {
@@ -201,6 +205,75 @@ struct SectionHeading: View {
             Text(subtitle).font(.body).foregroundColor(CoastalStyle.muted).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// A large tappable card shrinks slightly while pressed, so the tap feels received.
+struct CardPressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.985 : 1)
+            .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 1), value: configuration.isPressed)
+    }
+}
+
+/// All-caps serif title over a full-width rule, then the intro: the shared opening of the guest pages.
+struct RuledPageHeading: View {
+    let title: String
+    let intro: String
+    @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 46
+    @Environment(\.colorSchemeContrast) private var contrast
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).font(.system(size: size, weight: .medium, design: .serif)).tracking(3.5)
+                .textCase(.uppercase).fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            Rectangle().fill(CoastalStyle.ink.opacity(contrast == .increased ? 1 : 0.7)).frame(height: 1)
+                .padding(.top, 12).accessibilityHidden(true)
+            Text(intro).font(.title3).fixedSize(horizontal: false, vertical: true).padding(.top, 18)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Previous/next chevrons around a pill-and-dots indicator; each dot is a 44 pt target.
+struct CarouselPager: View {
+    let count: Int
+    let selection: Int
+    let availableWidth: CGFloat
+    /// Singular noun for labels, e.g. "offer" → "Previous offer", "Offer 2 of 3".
+    let itemName: String
+    let select: (Int) -> Void
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let gap: CGFloat = availableWidth < 600 ? 12 : 56
+        let slot = min(110, max(44, (availableWidth - 88 - gap * 2) / CGFloat(max(count, 1))))
+        let noun = itemName.prefix(1).uppercased() + itemName.dropFirst()
+        HStack(spacing: gap) {
+            Button { select(selection - 1) } label: {
+                Image(systemName: "chevron.left").font(.system(size: 26, weight: .light)).frame(width: 44, height: 44)
+            }.disabled(selection == 0).opacity(selection == 0 ? 0.3 : 1)
+                .accessibilityLabel("Previous \(itemName)").accessibilityIdentifier("previous\(noun)Button")
+            HStack(spacing: 0) {
+                ForEach(0..<count, id: \.self) { index in
+                    Button { select(index) } label: {
+                        Capsule().fill(index == selection ? CoastalStyle.ocean : CoastalStyle.ocean.opacity(contrast == .increased ? 0.5 : 0.28))
+                            .frame(width: index == selection ? min(72, slot - 12) : 16, height: 16)
+                            .frame(width: slot, height: 44).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("\(noun) \(index + 1) of \(count)")
+                    .accessibilityValue(index == selection ? "Selected" : "")
+                }
+            }
+            Button { select(selection + 1) } label: {
+                Image(systemName: "chevron.right").font(.system(size: 26, weight: .light)).frame(width: 44, height: 44)
+            }.disabled(selection == count - 1).opacity(selection == count - 1 ? 0.3 : 1)
+                .accessibilityLabel("Next \(itemName)").accessibilityIdentifier("next\(noun)Button")
+        }
+        .buttonStyle(.plain).foregroundColor(CoastalStyle.ink)
+        .frame(maxWidth: .infinity)
     }
 }
 

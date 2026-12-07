@@ -12,7 +12,7 @@ struct EntryCard: View {
             if let photo = entry.photo { PropertyPhoto(name: photo).frame(height: 240) }
             VStack(alignment: .leading, spacing: 12) {
                 if entry.isSample { Text("FICTIONAL DEMO ENTRY").font(.caption2.weight(.bold)).foregroundColor(CoastalStyle.ocean) }
-                if !entry.isSample && entry.photo != nil { Text("SAMPLE PROPERTY PHOTO").font(.caption2.weight(.bold)).foregroundColor(CoastalStyle.ocean) }
+                if entry.hasSamplePhoto { Text("SAMPLE PROPERTY PHOTO").font(.caption2.weight(.bold)).foregroundColor(CoastalStyle.ocean) }
                 Text(entry.note).font(.system(.title3, design: .serif)).fixedSize(horizontal: false, vertical: true)
                 HStack {
                     Text(entry.name).font(.subheadline.weight(.semibold))
@@ -68,7 +68,7 @@ private struct GuestbookListRow: View {
             if entry.isSample {
                 Text("FICTIONAL DEMO ENTRY").font(.caption2.weight(.bold)).tracking(1).foregroundColor(CoastalStyle.ocean)
             }
-            if !entry.isSample && entry.photo != nil {
+            if entry.hasSamplePhoto {
                 Text("SAMPLE PROPERTY PHOTO").font(.caption2.weight(.bold)).tracking(1).foregroundColor(CoastalStyle.ocean)
             }
             Text(entry.note).font(.system(.title3, design: .serif))
@@ -152,11 +152,6 @@ struct GuestbookView: View {
 
     private func controls(_ entry: GuestbookEntry) -> some View {
         VStack(spacing: 10) {
-            HStack {
-                if !entry.isReviewed { Text("New").font(.caption.weight(.semibold)) }
-                if entry.isPinned { Label("Pinned", systemImage: "pin.fill").font(.caption.weight(.semibold)) }
-                if entry.isHidden { Text("Hidden from guests").font(.caption.weight(.semibold)) }
-            }.foregroundColor(CoastalStyle.ocean)
             // Centred under the centred memory text; stacked at accessibility sizes so nothing clips.
             Group {
                 if sizeCategory.isAccessibilityCategory { VStack(spacing: 8) { controlButtons(entry) } }
@@ -166,9 +161,6 @@ struct GuestbookView: View {
     }
 
     @ViewBuilder private func controlButtons(_ entry: GuestbookEntry) -> some View {
-        if !entry.isReviewed {
-            Button("Keep") { if store.moderateEntry(entry.id) { changed("Memory kept") } }
-        }
         Button { if store.moderateEntry(entry.id, pinned: !entry.isPinned) { changed(entry.isPinned ? "Memory unpinned" : "Memory pinned") } } label: {
             Label(entry.isPinned ? "Unpin" : "Pin", systemImage: entry.isPinned ? "pin.slash" : "pin")
         }
@@ -188,9 +180,7 @@ struct GuestbookView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("GUESTBOOK").font(.system(size: headingSize, weight: .medium, design: .serif)).tracking(3.5)
                 .accessibilityAddTraits(.isHeader)
-            Text(stacked
-                 ? "A shared collection of favorite moments from others’ — and your — stay."
-                 : "A shared collection of favorite moments\nfrom others’ — and your — stay.")
+            Text("A shared collection of favorite moments")
                 .font(.body).foregroundColor(CoastalStyle.muted)
                 .fixedSize(horizontal: !stacked, vertical: true)
         }
@@ -388,7 +378,7 @@ private struct MemoryPage: View {
         let textHeight = centeredSize.map { max(0, $0.height - 64) } ?? (photo ? max(0, size.height * 0.45 - 72 - safeAreaInsets.bottom) : max(0, size.height - 160))
         return ScrollView {
             VStack(spacing: 18) {
-                if entry.isSample || entry.photo != nil {
+                if entry.isSample || entry.hasSamplePhoto {
                     Text(entry.isSample ? "FICTIONAL DEMO ENTRY" : "SAMPLE PROPERTY PHOTO")
                         .font(.caption.weight(.bold)).tracking(1.2)
                         .foregroundColor(photo ? Color(red: 0.75, green: 0.88, blue: 0.91) : CoastalStyle.ocean)
@@ -456,6 +446,7 @@ struct MemoryComposer: View {
     @State private var preview = false
     @State private var discard = false
     @State private var saving = false
+    @State private var posted = false
     private enum Field: Hashable { case name, note }
     @FocusState private var editing: Field?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -471,20 +462,19 @@ struct MemoryComposer: View {
                 if dirty { discard = true } else { dismiss() }
             }
             Divider().opacity(0.3)
-            ScrollView {
+            ScrollViewReader { proxy in ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     Text("Future visitors can read your entry on this shared device. Only share what you’re comfortable leaving in the guestbook.")
                         .foregroundColor(CoastalStyle.muted)
                     if preview {
                         EntryCard(entry: entry)
-                        if photo != nil { Text("Selected image: sample property photo.").font(.caption).foregroundColor(CoastalStyle.muted) }
                         HStack {
                             Button("Keep editing") { changePreview(false) }.buttonStyle(CoastalButton(secondary: true))
                             Spacer()
                             Button {
                                 guard !saving else { return }
                                 saving = true
-                                if store.post(id: id, name: name, note: note, photo: photo) { onPosted(); dismiss() }
+                                if store.post(id: id, name: name, note: note, photo: photo) { posted = true; onPosted(); dismiss() }
                                 else { saving = false }
                             } label: { Label("Post memory", systemImage: "checkmark") }
                             .buttonStyle(CoastalButton()).disabled(saving || !valid).accessibilityIdentifier("postMemoryButton")
@@ -500,30 +490,25 @@ struct MemoryComposer: View {
                                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(CoastalStyle.ocean.opacity(0.25)))
                                 .accessibilityLabel("Your memory").accessibilityIdentifier("memoryNoteField")
                         }
-                        Text("Add a sample property photo (optional)").font(.headline)
-                        HStack(spacing: 12) {
-                            ForEach(["balcony", "pool", "grounds"], id: \.self) { item in
-                                Button { photo = photo == item ? nil : item } label: {
-                                    PropertyPhoto(name: item).frame(height: 100).cornerRadius(12)
-                                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(photo == item ? CoastalStyle.ocean : .clear, lineWidth: 4))
-                                        .overlay(alignment: .topTrailing) {
-                                            if photo == item { Image(systemName: "checkmark.circle.fill").foregroundColor(.white).padding(8) }
-                                        }
-                                }.buttonStyle(.plain).accessibilityLabel("\(item) sample photo").accessibilityValue(photo == item ? "Selected" : "Not selected")
+                        PhonePhotoField(photo: $photo, photosDirectory: store.photosDirectory) {
+                            // The QR code or photo opens below the fold; bring it and the Preview button into view.
+                            editing = nil
+                            DispatchQueue.main.async {
+                                withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 1)) { proxy.scrollTo("composerEnd", anchor: .bottom) }
                             }
                         }
-                        if photo != nil { Button("Remove photo") { photo = nil }.foregroundColor(CoastalStyle.ocean) }
-                        Text("Phone uploads and personal photo selection will come later. This demo uses bundled property photos.").font(.footnote).foregroundColor(CoastalStyle.muted)
                         Button("Preview memory") { changePreview(true) }.buttonStyle(CoastalButton()).disabled(!valid).opacity(valid ? 1 : 0.5)
-                            .accessibilityIdentifier("previewMemoryButton")
+                            .accessibilityIdentifier("previewMemoryButton").id("composerEnd")
                     }
                     if let error = store.errorMessage { Label(error, systemImage: "exclamationmark.circle").foregroundColor(.red).font(.footnote) }
                 }.padding(24)
-            }
+            } }
         }.demoSheetSize()
             .background(CoastalStyle.sand).foregroundColor(CoastalStyle.ink)
             .coastalSheetPresentation()
             .interactiveDismissDisabled(dirty)
+            // A photo for a memory that was never posted doesn't stay on the device.
+            .onDisappear { if !posted, let photo = photo { PrototypeStore.deleteUploadedPhoto(photo, in: store.photosDirectory) } }
             .alert("Discard this memory?", isPresented: $discard) {
                 Button("Keep editing", role: .cancel) { }
                 Button("Discard", role: .destructive) { dismiss() }

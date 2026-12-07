@@ -17,6 +17,9 @@ struct GuestbookEntry: Identifiable, Codable, Equatable {
         self.date = date; self.isSample = isSample; self.isPinned = isPinned; self.isHidden = isHidden; self.isReviewed = isReviewed
     }
 
+    /// A guest entry showing a bundled property photo rather than the guest's own upload.
+    var hasSamplePhoto: Bool { !isSample && photo.map { !$0.hasPrefix(PrototypeStore.uploadedPhotoPrefix) } == true }
+
     private enum CodingKeys: String, CodingKey { case id, name, note, photo, date, isSample, isPinned, isHidden, isReviewed }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -101,6 +104,8 @@ struct GuideItem: Identifiable, Codable, Equatable {
     var summary: String
     var photo: String
     var isVisible = true
+    /// File name of a host-uploaded video in the store's Videos folder; nil uses the bundled video, if any.
+    var video: String? = nil
     static let defaults: [GuideItem] = [
         .init(id: "kitchen", title: "Around the kitchen", summary: "Kitchen essentials, explained by your host.", photo: ""),
         .init(id: "beach", title: "Ready for the beach", summary: "Find your beach-day essentials and see how to use them.", photo: "grounds"),
@@ -119,12 +124,30 @@ struct FavoritePlace: Identifiable, Codable, Equatable {
     var photo = "grounds"
     var isVisible = true
     var isExample = false
+    /// Short activity tags shown under the place name, e.g. "Nature", "Walking".
+    var activities: [String] = []
+    static let exampleActivities = ["Nature", "Walking", "Birdwatching"]
     var directionsURL: URL? {
         let text = address.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, let encoded = text.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { return nil }
         return URL(string: "https://maps.apple.com/?daddr=" + encoded)
     }
-    var websiteURL: URL? {
+    var websiteURL: URL? { WebAddress.url(website) }
+    /// The address on one line, for a compact row under the description.
+    var singleLineAddress: String {
+        address.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " ,")) }
+            .filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+    static let defaults = [FavoritePlace(id: "tomoka", title: "Tomoka State Park", category: "NATURE & OUTDOORS",
+        description: "Follow a shady nature trail, look for birds, and slow down beside the river.",
+        address: "2099 N. Beach St.\nOrmond Beach, FL 32174", website: "https://www.floridastateparks.org/Tomoka",
+        photo: "tomoka-river", isExample: true, activities: exampleActivities)]
+}
+
+/// http(s) links only, so a typed website can't become another kind of URL.
+enum WebAddress {
+    static func url(_ website: String) -> URL? {
         let text = website.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !text.contains(where: { $0.isWhitespace }),
               let url = URL(string: text.contains("://") ? text : "https://" + text),
@@ -132,29 +155,49 @@ struct FavoritePlace: Identifiable, Codable, Equatable {
               let host = url.host, host.contains("."), !host.hasPrefix("."), !host.hasSuffix(".") else { return nil }
         return url
     }
-    static let defaults = [FavoritePlace(id: "tomoka", title: "Tomoka State Park", category: "NATURE & OUTDOORS",
-        description: "Follow a shady nature trail, look for birds, and slow down beside the river.",
-        address: "2099 N. Beach St.\nOrmond Beach, FL 32174", website: "https://www.floridastateparks.org/Tomoka",
-        photo: "tomoka-river", isExample: true)]
+    /// A short readable form of a link: no scheme, no "www.", no trailing slash.
+    static func label(_ url: URL) -> String {
+        var host = url.host ?? ""
+        if host.lowercased().hasPrefix("www.") { host.removeFirst(4) }
+        let path = url.path == "/" ? "" : url.path
+        return host + path
+    }
 }
 
 struct OfferItem: Identifiable, Codable, Equatable {
     let id: String
     var restaurant = ""
     var headline = ""
+    /// Shown to guests as "How to redeem offer", conditions included.
     var terms = ""
+    var about = ""
+    var address = ""
+    var website = ""
     var isLive = false
+    var websiteURL: URL? { WebAddress.url(website) }
     var qrPayload: String {
         ["DEMO OFFER - NOT REDEEMABLE", restaurant, headline, terms,
          "No participating restaurant or valid discount is attached."].joined(separator: "\n")
     }
     static let defaults: [OfferItem] = [
         .init(id: "example-meal", restaurant: "Example restaurant", headline: "10% off your meal",
-              terms: "Example terms: dine-in only. One offer per table. Excludes drinks and tips.", isLive: true),
+              terms: "Scan the code with your phone and show it to your server before you order. Dine-in only, one offer per table; excludes drinks and tips. Demo offer, not redeemable.",
+              about: "Example description: a relaxed local spot for seafood, salads and easy family dinners. This restaurant is fictional.",
+              address: "Example address, Ormond Beach, FL", website: "www.example.com", isLive: true),
         .init(id: "example-breakfast", restaurant: "Example café", headline: "Free coffee with breakfast",
-              terms: "Example terms: one regular coffee with a breakfast entrée. Dine-in only. One per guest.", isLive: true),
+              terms: "Scan the code and show it when you order. One regular coffee with a breakfast entrée, dine-in only, one per guest. Demo offer, not redeemable.",
+              about: "Example description: a neighborhood café for an early breakfast before the beach. This café is fictional.",
+              address: "Example address, Ormond Beach, FL", website: "www.example.com", isLive: true),
         .init(id: "example-pizza", restaurant: "Example pizzeria", headline: "$5 off a $30 order",
-              terms: "Example terms: spend $30 on food before tax and tip. One offer per order. Cannot be combined with other discounts.", isLive: true)
+              terms: "Scan the code and show it when you pay. Spend $30 on food before tax and tip; one offer per order; cannot be combined with other discounts. Demo offer, not redeemable.",
+              about: "Example description: a casual pizzeria for a no-fuss dinner after a day outside. This pizzeria is fictional.",
+              address: "Example address, Ormond Beach, FL", website: "www.example.com", isLive: true)
+    ]
+    /// The example terms before offers had details; an untouched copy is upgraded to the new wording.
+    static let legacyExampleTerms = [
+        "example-meal": "Example terms: dine-in only. One offer per table. Excludes drinks and tips.",
+        "example-breakfast": "Example terms: one regular coffee with a breakfast entrée. Dine-in only. One per guest.",
+        "example-pizza": "Example terms: spend $30 on food before tax and tip. One offer per order. Cannot be combined with other discounts."
     ]
 }
 
@@ -168,7 +211,7 @@ struct PrototypeData: Codable, Equatable {
     var places = FavoritePlace.defaults
     var offers = OfferItem.defaults
 
-    var visibleGuides: [GuideItem] { guides.filter(\.isVisible) }
+    var visibleGuides: [GuideItem] { guides.filter { $0.isVisible && !$0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } }
     var visiblePlaces: [FavoritePlace] { places.filter(\.isVisible) }
     var liveOffers: [OfferItem] { offers.filter(\.isLive) }
     var guestEntries: [GuestbookEntry] { orderedEntries.filter { !$0.isHidden } }
@@ -220,7 +263,7 @@ final class PrototypeStore: ObservableObject {
     var canUndo: Bool { !undoStack.isEmpty }
 
     func beginEditingSession() { clearUndo(); recordsUndo = true }
-    func endEditingSession() { recordsUndo = false; clearUndo() }
+    func endEditingSession() { recordsUndo = false; clearUndo(); removeUnusedVideos(); removeUnusedPhotos() }
 
     func clearUndo() { undoStack.removeAll() }
 
@@ -231,9 +274,11 @@ final class PrototypeStore: ObservableObject {
         return true
     }
 
+    static let defaultFileURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("CoastalRental", isDirectory: true).appendingPathComponent("prototype.json")
+
     init(fileURL: URL? = nil) {
-        self.fileURL = fileURL ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("CoastalRental", isDirectory: true).appendingPathComponent("prototype.json")
+        self.fileURL = fileURL ?? Self.defaultFileURL
         if FileManager.default.fileExists(atPath: self.fileURL.path) {
             do { data = try JSONDecoder().decode(PrototypeData.self, from: Data(contentsOf: self.fileURL)) }
             catch {
@@ -246,6 +291,8 @@ final class PrototypeStore: ObservableObject {
             do { try write(data) }
             catch { errorMessage = "Couldn’t prepare local storage. Please try saving again. \(error.localizedDescription)" }
         }
+        // A guest photo whose memory was never posted (the app closed mid-draft) doesn't stay on the device.
+        removeUnusedPhotos()
     }
 
     private func write(_ value: PrototypeData) throws {
@@ -329,7 +376,8 @@ final class PrototypeStore: ObservableObject {
     }
 
     @discardableResult func setTilePhoto(_ id: String, _ photo: String) -> Bool {
-        guard HomeTile.photos.contains(photo), let index = data.tiles.firstIndex(where: { $0.id == id }) else { return false }
+        guard HomeTile.photos.contains(photo) || uploadedPhotoURL(photo) != nil,
+              let index = data.tiles.firstIndex(where: { $0.id == id }) else { return false }
         var next = data; next.tiles[index].photo = photo
         return commit(next)
     }
@@ -360,16 +408,19 @@ final class PrototypeStore: ObservableObject {
 
     @discardableResult func updateGuide(_ item: GuideItem) -> Bool {
         guard let i = data.guides.firstIndex(where: { $0.id == item.id }),
-              item.photo.isEmpty || HomeTile.photos.contains(item.photo) else { return false }
+              item.photo.isEmpty || HomeTile.photos.contains(item.photo) || uploadedPhotoURL(item.photo) != nil else { return false }
         var next = data; var item = item
         item.title = clean(item.title); item.summary = clean(item.summary)
         next.guides[i] = item; return commit(next)
     }
     @discardableResult func updatePlace(_ item: FavoritePlace) -> Bool {
-        guard let i = data.places.firstIndex(where: { $0.id == item.id }), HomeTile.photos.contains(item.photo) else { return false }
+        guard let i = data.places.firstIndex(where: { $0.id == item.id }),
+              HomeTile.photos.contains(item.photo) || uploadedPhotoURL(item.photo) != nil else { return false }
         var next = data; var item = item
         item.title = clean(item.title); item.category = clean(item.category); item.description = clean(item.description)
         item.address = clean(item.address); item.website = clean(item.website)
+        var seen = Set<String>()
+        item.activities = item.activities.map(clean).filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
         next.places[i] = item; return commit(next)
     }
     @discardableResult func addPlace(id: String) -> Bool {
@@ -394,6 +445,95 @@ final class PrototypeStore: ObservableObject {
         guard data.offers.contains(where: { $0.id == id }) else { return false }
         var next = data; next.offers.removeAll { $0.id == id }; return commit(next)
     }
+    @discardableResult func addGuide(id: String) -> Bool {
+        guard !data.guides.contains(where: { $0.id == id }) else { return false }
+        var next = data; next.guides.append(GuideItem(id: id, title: "", summary: "", photo: "", isVisible: false)); return commit(next)
+    }
+    @discardableResult func removeGuide(_ id: String) -> Bool {
+        guard data.guides.contains(where: { $0.id == id }) else { return false }
+        // The video file stays until editing ends, so Undo can bring the guide back intact.
+        var next = data; next.guides.removeAll { $0.id == id }; return commit(next)
+    }
+
+    var videosDirectory: URL { fileURL.deletingLastPathComponent().appendingPathComponent("Videos", isDirectory: true) }
+
+    func uploadedVideoURL(for item: GuideItem) -> URL? {
+        guard let name = item.video, !name.isEmpty, (name as NSString).lastPathComponent == name else { return nil }
+        let url = videosDirectory.appendingPathComponent(name)
+        return (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true ? url : nil
+    }
+
+    /// Copies a video into the store's Videos folder and returns its file name. Safe off the main thread.
+    static func copyVideo(from source: URL, into directory: URL) throws -> String {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let ext = source.pathExtension.isEmpty ? "mov" : source.pathExtension.lowercased()
+        let name = UUID().uuidString + "." + ext
+        try FileManager.default.copyItem(at: source, to: directory.appendingPathComponent(name))
+        return name
+    }
+
+    @discardableResult func setGuideVideo(_ id: String, video name: String) -> Bool {
+        guard let i = data.guides.firstIndex(where: { $0.id == id }),
+              !name.isEmpty, (name as NSString).lastPathComponent == name,
+              (try? videosDirectory.appendingPathComponent(name).resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { return false }
+        var next = data; next.guides[i].video = name; return commit(next)
+    }
+
+    /// Deletes uploaded videos no guide uses. Runs when editing ends, after Undo is no longer possible.
+    func removeUnusedVideos() {
+        let used = Set(data.guides.compactMap(\.video))
+        guard !loadFailed, let files = try? FileManager.default.contentsOfDirectory(atPath: videosDirectory.path) else { return }
+        for file in files where !used.contains(file) {
+            let url = videosDirectory.appendingPathComponent(file)
+            guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { continue }
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    // Host-uploaded photos are stored as "upload:<file name>" in the Photos folder next to the data file.
+    static let uploadedPhotoPrefix = "upload:"
+    static var defaultPhotosDirectory: URL { photosDirectory(next: defaultFileURL) }
+    private static func photosDirectory(next file: URL) -> URL {
+        file.deletingLastPathComponent().appendingPathComponent("Photos", isDirectory: true)
+    }
+    var photosDirectory: URL { Self.photosDirectory(next: fileURL) }
+
+    /// The file behind an uploaded photo reference, or nil for bundled photos and missing files.
+    static func uploadedPhotoURL(_ photo: String, in directory: URL) -> URL? {
+        guard photo.hasPrefix(uploadedPhotoPrefix) else { return nil }
+        let name = String(photo.dropFirst(uploadedPhotoPrefix.count))
+        guard !name.isEmpty, (name as NSString).lastPathComponent == name else { return nil }
+        let url = directory.appendingPathComponent(name)
+        return (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true ? url : nil
+    }
+    func uploadedPhotoURL(_ photo: String) -> URL? { Self.uploadedPhotoURL(photo, in: photosDirectory) }
+
+    /// Saves image data into the Photos folder and returns the reference to store. Safe off the main thread.
+    static func savePhoto(_ data: Data, fileExtension ext: String, into directory: URL) throws -> String {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let clean = ext.lowercased().filter { $0.isLetter || $0.isNumber }
+        let name = UUID().uuidString + "." + (clean.isEmpty ? "jpg" : clean)
+        try data.write(to: directory.appendingPathComponent(name), options: .atomic)
+        return uploadedPhotoPrefix + name
+    }
+
+    /// Deletes one uploaded photo's file, e.g. a guest photo removed before its memory was posted.
+    static func deleteUploadedPhoto(_ photo: String, in directory: URL) {
+        if let url = uploadedPhotoURL(photo, in: directory) { try? FileManager.default.removeItem(at: url) }
+    }
+
+    /// Deletes uploaded photos no guide, Home tile, recommended spot or guestbook entry uses. Runs when editing ends, after Undo is no longer possible.
+    func removeUnusedPhotos() {
+        let used = Set((data.guides.map(\.photo) + data.tiles.map(\.photo) + data.places.map(\.photo) + data.entries.compactMap(\.photo)).filter { $0.hasPrefix(Self.uploadedPhotoPrefix) }
+            .map { String($0.dropFirst(Self.uploadedPhotoPrefix.count)) })
+        guard !loadFailed, let files = try? FileManager.default.contentsOfDirectory(atPath: photosDirectory.path) else { return }
+        for file in files where !used.contains(file) {
+            let url = photosDirectory.appendingPathComponent(file)
+            guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { continue }
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
     @discardableResult func reorderGuides(_ ids: [String]) -> Bool {
         guard validOrder(ids, data.guides.map(\.id)) else { return false }
         var next = data; next.guides = ids.compactMap { id in data.guides.first { $0.id == id } }; return commit(next)
@@ -413,7 +553,7 @@ final class PrototypeStore: ObservableObject {
 }
 
 extension GuideItem {
-    private enum CodingKeys: String, CodingKey { case id, title, summary, photo, isVisible }
+    private enum CodingKeys: String, CodingKey { case id, title, summary, photo, isVisible, video }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
@@ -421,11 +561,12 @@ extension GuideItem {
         summary = try c.decodeIfPresent(String.self, forKey: .summary) ?? ""
         photo = try c.decodeIfPresent(String.self, forKey: .photo) ?? ""
         isVisible = try c.decodeIfPresent(Bool.self, forKey: .isVisible) ?? true
+        video = try c.decodeIfPresent(String.self, forKey: .video)
     }
 }
 
 extension FavoritePlace {
-    private enum CodingKeys: String, CodingKey { case id, title, category, description, address, website, photo, isVisible, isExample }
+    private enum CodingKeys: String, CodingKey { case id, title, category, description, address, website, photo, isVisible, isExample, activities }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
@@ -437,11 +578,13 @@ extension FavoritePlace {
         photo = try c.decodeIfPresent(String.self, forKey: .photo) ?? "grounds"
         isVisible = try c.decodeIfPresent(Bool.self, forKey: .isVisible) ?? true
         isExample = try c.decodeIfPresent(Bool.self, forKey: .isExample) ?? false
+        // Older files had no tags: the example place showed fixed ones, so keep them.
+        activities = try c.decodeIfPresent([String].self, forKey: .activities) ?? (isExample ? FavoritePlace.exampleActivities : [])
     }
 }
 
 extension OfferItem {
-    private enum CodingKeys: String, CodingKey { case id, restaurant, headline, terms, isLive }
+    private enum CodingKeys: String, CodingKey { case id, restaurant, headline, terms, about, address, website, isLive }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
@@ -449,5 +592,11 @@ extension OfferItem {
         headline = try c.decodeIfPresent(String.self, forKey: .headline) ?? ""
         terms = try c.decodeIfPresent(String.self, forKey: .terms) ?? ""
         isLive = try c.decodeIfPresent(Bool.self, forKey: .isLive) ?? false
+        // Older files had no offer details: the examples gain theirs, host-written offers start empty.
+        let example = c.contains(.about) ? nil : OfferItem.defaults.first { $0.id == id }
+        about = try c.decodeIfPresent(String.self, forKey: .about) ?? example?.about ?? ""
+        address = try c.decodeIfPresent(String.self, forKey: .address) ?? example?.address ?? ""
+        website = try c.decodeIfPresent(String.self, forKey: .website) ?? example?.website ?? ""
+        if let example = example, terms == OfferItem.legacyExampleTerms[id] { terms = example.terms }
     }
 }

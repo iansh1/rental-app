@@ -89,19 +89,23 @@ struct RentalInfoView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
-            Text("Rental info").font(.system(.largeTitle, design: .serif)).accessibilityAddTraits(.isHeader)
-            section("Your stay") {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Rental info").tracking(1.5).textCase(.uppercase)
+                    .font(.system(.largeTitle, design: .serif)).accessibilityAddTraits(.isHeader)
+                Rectangle().fill(CoastalStyle.ink).frame(height: 2).accessibilityHidden(true)
+            }
+            section("Your Stay") {
                 ForEach(rental.facts.filter { isEditing || !$0.value.isEmpty }) { row in fact(row) }
             }
-            Divider()
-            section("At the property") {
+            DashedRule()
+            section("At the Property") {
                 if isEditing {
                     if #available(iOS 16, macOS 13, *) { HostChipFlow { amenities } }
                     else { LazyVGrid(columns: [GridItem(.adaptive(minimum: 220))], alignment: .leading, spacing: 10) { amenities } }
                 } else { amenities }
             }
-            Divider()
-            section("House notes") {
+            DashedRule()
+            section("House Notes") {
                 EditableLines(values: rental.houseNotes, isEditing: isEditing, addTitle: "Add a note", lineLabel: "House note") { values in
                     var next = rental; next.houseNotes = values; return store.updateRental(next)
                 } removed: { changed("Note removed") }
@@ -110,8 +114,8 @@ struct RentalInfoView: View {
                     if !missing.isEmpty { Text("Confirm \(missing.formatted(.list(type: .and))) in your booking messages.") }
                 }
             }
-            Divider()
-            section("Before you leave") {
+            DashedRule()
+            section("Before You Leave") {
                 if rental.facts.contains(where: { $0.id == "checkoutChecklist" && $0.value.isEmpty }) {
                     Text("Check your booking messages for the checkout checklist and key-return instructions.")
                 }
@@ -119,8 +123,8 @@ struct RentalInfoView: View {
                     var next = rental; next.beforeYouLeave = values; return store.updateRental(next)
                 } removed: { changed("Step removed") }
             }
-            Divider()
-            section("Host help") {
+            DashedRule()
+            section("Host Help") {
                 EditableText(value: rental.hostContact, isEditing: isEditing, label: "Host contact", multiline: true) { text in
                     var next = rental; next.hostContact = text; store.updateRental(next)
                 }
@@ -148,14 +152,15 @@ struct RentalInfoView: View {
                 }.buttonStyle(.plain).accessibilityValue(item.isVisible ? "Visible" : "Hidden")
                     .accessibilityHint("Double tap to toggle visibility")
             } else {
-                Label { Text(item.title) } icon: { Image(systemName: item.symbol).foregroundColor(CoastalStyle.ocean).frame(width: 24) }
+                Label { Text(item.title).italic() } icon: { Image(systemName: item.symbol).foregroundColor(CoastalStyle.ocean).frame(width: 24) }
             }
         }
     }
 
     private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(title).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            Text(title).font(.system(.title2, design: .serif).weight(.semibold)).underline()
+                .padding(.bottom, 4).accessibilityAddTraits(.isHeader)
             content()
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -163,12 +168,12 @@ struct RentalInfoView: View {
     private func fact(_ row: RentalFact) -> some View {
         Group {
             if sizeCategory.isAccessibilityCategory {
-                VStack(alignment: .leading, spacing: 6) { Text(row.label).fontWeight(.semibold); factValue(row) }
+                VStack(alignment: .leading, spacing: 6) { Text(row.label).italic(); factValue(row) }
             } else {
                 // An empty field (prompt only) has no text baseline, so editing rows align on the
                 // field's 44 pt line instead: the label centres in the same height the field uses.
                 HStack(alignment: isEditing ? .top : .firstTextBaseline, spacing: 24) {
-                    Text(row.label).fontWeight(.semibold)
+                    Text(row.label).italic()
                         .frame(width: isEditing ? 180 : 110, alignment: .leading).fixedSize(horizontal: false, vertical: true)
                         .frame(minHeight: isEditing ? 44 : nil)
                     factValue(row)
@@ -185,4 +190,17 @@ struct RentalInfoView: View {
         }.fixedSize(horizontal: false, vertical: true)
     }
 
+}
+
+/// Section break from the Rental Info design: a fine dashed line.
+private struct DashedRule: View {
+    var body: some View {
+        Line().stroke(CoastalStyle.muted, style: StrokeStyle(lineWidth: 1.5, dash: [5, 5]))
+            .frame(height: 1.5).accessibilityHidden(true)
+    }
+    private struct Line: Shape {
+        func path(in rect: CGRect) -> Path {
+            var path = Path(); path.move(to: CGPoint(x: 0, y: rect.midY)); path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY)); return path
+        }
+    }
 }
